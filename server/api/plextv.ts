@@ -403,7 +403,17 @@ class PlexTvAPI extends ExternalAPI {
   public async getWatchlist({
     offset = 0,
     size = 20,
-  }: { offset?: number; size?: number } = {}): Promise<{
+    throwOnError = false,
+  }: {
+    offset?: number;
+    size?: number;
+    /**
+     * Returning an empty list on failure is right for the discovery sliders,
+     * which can simply show nothing, but it is wrong for anything that has to
+     * tell "empty" apart from "broken".
+     */
+    throwOnError?: boolean;
+  } = {}): Promise<{
     offset: number;
     size: number;
     totalSize: number;
@@ -482,7 +492,18 @@ class PlexTvAPI extends ExternalAPI {
       logger.error('Failed to retrieve watchlist items', {
         label: 'Plex.TV Metadata API',
         errorMessage: e.message,
+        failedUrl: e.config?.url,
+        status: e.response?.status,
+        responseBody:
+          typeof e.response?.data === 'string'
+            ? e.response.data.slice(0, 300)
+            : JSON.stringify(e.response?.data)?.slice(0, 300),
       });
+
+      if (throwOnError) {
+        throw e;
+      }
+
       return {
         offset,
         size,

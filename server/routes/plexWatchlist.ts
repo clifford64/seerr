@@ -70,6 +70,7 @@ plexWatchlistRoutes.get('/', async (req, res, next) => {
     const watchlist = await new PlexTvAPI(plexToken).getWatchlist({
       offset: 0,
       size: WATCHLIST_SIZE,
+      throwOnError: true,
     });
 
     const results = watchlist.items.map((item) => ({
@@ -135,6 +136,7 @@ plexWatchlistRoutes.post('/', async (req, res, next) => {
     const watchlist = await plex.getWatchlist({
       offset: 0,
       size: WATCHLIST_SIZE,
+      throwOnError: true,
     });
     const existing = watchlist.items.find(
       (item) => item.tmdbId === tmdbId && item.type === plexType
@@ -215,6 +217,7 @@ plexWatchlistRoutes.delete('/:tmdbId', async (req, res, next) => {
     const watchlist = await plex.getWatchlist({
       offset: 0,
       size: WATCHLIST_SIZE,
+      throwOnError: true,
     });
     const plexType = plexTypeFor(mediaType);
 
