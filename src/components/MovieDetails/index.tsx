@@ -134,8 +134,13 @@ const MovieDetails = ({ movie }: MovieDetailsProps) => {
   const [toggleWatchlist, setToggleWatchlist] = useState<boolean>(
     !movie?.onUserWatchlist
   );
-  const { isPlexUser, onPlexWatchlist, addToPlex, removeFromPlex } =
-    usePlexWatchlist(!!movie?.onUserWatchlist);
+  const {
+    isPlexUser,
+    onPlexWatchlist,
+    isUpdating: isPlexUpdating,
+    addToPlex,
+    removeFromPlex,
+  } = usePlexWatchlist(movie?.id, MediaType.MOVIE);
   const [isBlocklistUpdating, setIsBlocklistUpdating] =
     useState<boolean>(false);
   const [showBlocklistModal, setShowBlocklistModal] = useState(false);
@@ -610,15 +615,9 @@ const MovieDetails = ({ movie }: MovieDetailsProps) => {
                       <Button
                         className="z-40 mr-2"
                         buttonSize={'md'}
-                        onClick={() =>
-                          removeFromPlex(
-                            movie?.id,
-                            MediaType.MOVIE,
-                            movie?.title
-                          )
-                        }
+                        onClick={() => removeFromPlex(movie?.title)}
                       >
-                        {isUpdating ? <Spinner /> : <MinusCircleIcon />}
+                        {isPlexUpdating ? <Spinner /> : <MinusCircleIcon />}
                       </Button>
                     </Tooltip>
                   ) : (
@@ -629,11 +628,9 @@ const MovieDetails = ({ movie }: MovieDetailsProps) => {
                         buttonType={'ghost'}
                         className="z-40 mr-2"
                         buttonSize={'md'}
-                        onClick={() =>
-                          addToPlex(movie?.id, MediaType.MOVIE, movie?.title)
-                        }
+                        onClick={() => addToPlex(movie?.title)}
                       >
-                        {isUpdating ? (
+                        {isPlexUpdating ? (
                           <Spinner />
                         ) : (
                           <StarIcon className={'text-amber-300'} />

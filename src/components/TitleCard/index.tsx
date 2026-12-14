@@ -170,8 +170,13 @@ const TitleCard = ({
     }
   };
 
+  // A card can also be a collection or a person, neither of which Plex has
+  // a watchlist entry for.
+  const plexMediaType =
+    mediaType === 'movie' || mediaType === 'tv' ? mediaType : undefined;
+
   const { isPlexUser, onPlexWatchlist, addToPlex, removeFromPlex } =
-    usePlexWatchlist(!!isAddedToWatchlist);
+    usePlexWatchlist(id, plexMediaType);
 
   const onClickHideItemBtn = async (): Promise<void> => {
     setIsUpdating(true);
@@ -412,7 +417,7 @@ const TitleCard = ({
                     <Button
                       className="z-40"
                       buttonSize={'sm'}
-                      onClick={() => removeFromPlex(id, mediaType, title)}
+                      onClick={() => removeFromPlex(title)}
                     >
                       <MinusCircleIcon className={'h-3'} />
                     </Button>
@@ -421,7 +426,7 @@ const TitleCard = ({
                       buttonType={'ghost'}
                       className="z-40"
                       buttonSize={'sm'}
-                      onClick={() => addToPlex(id, mediaType, title)}
+                      onClick={() => addToPlex(title)}
                     >
                       <StarIcon className={'h-3 text-amber-300'} />
                     </Button>

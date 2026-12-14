@@ -8,6 +8,13 @@ import { z } from 'zod';
 
 const plexWatchlistRoutes = Router();
 
+/**
+ * Plex pages the watchlist with X-Plex-Container-Size. Paging further is not
+ * safe here: getWatchlist replays its cached ETag response and ignores the
+ * requested offset, so a second page would return the first one again.
+ */
+const WATCHLIST_SIZE = 100;
+
 const plexWatchlistCreate = z.object({
   tmdbId: z.coerce.number().int().positive(),
   mediaType: z.nativeEnum(MediaType),
@@ -59,7 +66,7 @@ plexWatchlistRoutes.get('/', async (req, res, next) => {
   try {
     const watchlist = await new PlexTvAPI(plexToken).getWatchlist({
       offset: 0,
-      size: 100,
+      size: WATCHLIST_SIZE,
     });
 
     return res.json({
@@ -107,29 +114,42 @@ plexWatchlistRoutes.post('/', async (req, res, next) => {
 
   try {
     const plex = new PlexTvAPI(plexToken);
-    const ratingKey = await plex.resolveRatingKey(
-      tmdbId,
-      plexTypeFor(mediaType)
+    const plexType = plexTypeFor(mediaType);
+
+    // Plex rejects adding something that is already on the list, and the
+    // button can be showing a stale state, so check before writing.
+    const watchlist = await plex.getWatchlist({
+      offset: 0,
+      size: WATCHLIST_SIZE,
+    });
+    const existing = watchlist.items.find(
+      (item) => item.tmdbId === tmdbId && item.type === plexType
     );
 
-    await plex.addToWatchlist(ratingKey);
+    const ratingKey =
+      existing?.ratingKey ?? (await plex.resolveRatingKey(tmdbId, plexType));
+
+    if (!existing) {
+      await plex.addToWatchlist(ratingKey);
+    }
 
     logger.info('Added item to Plex watchlist', {
       label: 'Plex Watchlist',
       tmdbId,
       mediaType,
       ratingKey,
+      alreadyPresent: !!existing,
     });
 
     const response: PlexWatchlistMutationResponse = {
       tmdbId,
       mediaType,
       ratingKey,
-      changed: true,
+      changed: !existing,
       onWatchlist: true,
     };
 
-    return res.status(201).json(response);
+    return res.status(existing ? 200 : 201).json(response);
   } catch (error) {
     logger.error('Failed to add to Plex watchlist', {
       label: 'Plex Watchlist',
@@ -176,7 +196,10 @@ plexWatchlistRoutes.delete('/:tmdbId', async (req, res, next) => {
     // The watchlist is small enough to page through, and it is the only
     // reliable way to get from a TMDB id back to the ratingKey that is
     // currently on the list.
-    const watchlist = await plex.getWatchlist({ offset: 0, size: 100 });
+    const watchlist = await plex.getWatchlist({
+      offset: 0,
+      size: WATCHLIST_SIZE,
+    });
     const plexType = plexTypeFor(mediaType);
 
     const entry = watchlist.items.find(

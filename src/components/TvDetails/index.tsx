@@ -137,8 +137,13 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
   const [toggleWatchlist, setToggleWatchlist] = useState<boolean>(
     !tv?.onUserWatchlist
   );
-  const { isPlexUser, onPlexWatchlist, addToPlex, removeFromPlex } =
-    usePlexWatchlist(!!tv?.onUserWatchlist);
+  const {
+    isPlexUser,
+    onPlexWatchlist,
+    isUpdating: isPlexUpdating,
+    addToPlex,
+    removeFromPlex,
+  } = usePlexWatchlist(tv?.id, MediaType.TV);
   const [isBlocklistUpdating, setIsBlocklistUpdating] =
     useState<boolean>(false);
   const [showBlocklistModal, setShowBlocklistModal] = useState(false);
@@ -666,11 +671,9 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
                       <Button
                         className="z-40 mr-2"
                         buttonSize={'md'}
-                        onClick={() =>
-                          removeFromPlex(tv?.id, MediaType.TV, tv?.name)
-                        }
+                        onClick={() => removeFromPlex(tv?.name)}
                       >
-                        {isUpdating ? <Spinner /> : <MinusCircleIcon />}
+                        {isPlexUpdating ? <Spinner /> : <MinusCircleIcon />}
                       </Button>
                     </Tooltip>
                   ) : (
@@ -681,11 +684,9 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
                         buttonType={'ghost'}
                         className="z-40 mr-2"
                         buttonSize={'md'}
-                        onClick={() =>
-                          addToPlex(tv?.id, MediaType.TV, tv?.name)
-                        }
+                        onClick={() => addToPlex(tv?.name)}
                       >
-                        {isUpdating ? (
+                        {isPlexUpdating ? (
                           <Spinner />
                         ) : (
                           <StarIcon className={'text-amber-300'} />
