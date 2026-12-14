@@ -8,8 +8,9 @@ import RequestModal from '@app/components/RequestModal';
 import ErrorCard from '@app/components/TitleCard/ErrorCard';
 import Placeholder from '@app/components/TitleCard/Placeholder';
 import { useIsTouch } from '@app/hooks/useIsTouch';
+import usePlexWatchlist from '@app/hooks/usePlexWatchlist';
 import useToasts from '@app/hooks/useToasts';
-import { Permission, UserType, useUser } from '@app/hooks/useUser';
+import { Permission, useUser } from '@app/hooks/useUser';
 import globalMessages from '@app/i18n/globalMessages';
 import defineMessages from '@app/utils/defineMessages';
 import { withProperties } from '@app/utils/typeHelpers';
@@ -53,10 +54,6 @@ const messages = defineMessages('components.TitleCard', {
     '<strong>{title}</strong> Removed from watchlist  successfully!',
   watchlistCancel: 'watchlist for <strong>{title}</strong> canceled.',
   watchlistError: 'Something went wrong. Please try again.',
-  plexWatchlistSuccess:
-    '<strong>{title}</strong> added to your <PlexLink>Plex watchlist</PlexLink>.',
-  plexWatchlistDeleted:
-    '<strong>{title}</strong> removed from your <PlexLink>Plex watchlist</PlexLink>.',
 });
 
 const TitleCard = ({
@@ -173,85 +170,8 @@ const TitleCard = ({
     }
   };
 
-  /**
-   * Seerr hides the star button for Plex users, on the assumption that Plex
-   * owns the watchlist. These handlers let the same button write to Plex
-   * directly instead.
-   */
-  const onClickPlexWatchlistBtn = async (): Promise<void> => {
-    setIsUpdating(true);
-    try {
-      await axios.post('/api/v1/plex-watchlist', {
-        tmdbId: id,
-        mediaType,
-      });
-
-      addToast(
-        <span>
-          {intl.formatMessage(messages.plexWatchlistSuccess, {
-            title,
-            PlexLink: (msg: React.ReactNode) => (
-              <a
-                href="https://support.plex.tv/articles/universal-watchlist/"
-                className="text-white transition duration-300 hover:underline"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {msg}
-              </a>
-            ),
-          })}
-        </span>,
-        { appearance: 'success', autoDismiss: true }
-      );
-
-      setToggleWatchlist((prevState) => !prevState);
-      mutate('/api/v1/discover/watchlist');
-    } catch {
-      addToast(intl.formatMessage(messages.watchlistError), {
-        appearance: 'error',
-        autoDismiss: true,
-      });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  const onClickPlexRemoveWatchlistBtn = async (): Promise<void> => {
-    setIsUpdating(true);
-    try {
-      await axios.delete(`/api/v1/plex-watchlist/${id}?mediaType=${mediaType}`);
-
-      addToast(
-        <span>
-          {intl.formatMessage(messages.plexWatchlistDeleted, {
-            title,
-            PlexLink: (msg: React.ReactNode) => (
-              <a
-                href="https://support.plex.tv/articles/universal-watchlist/"
-                className="text-white transition duration-300 hover:underline"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {msg}
-              </a>
-            ),
-          })}
-        </span>,
-        { appearance: 'info', autoDismiss: true }
-      );
-
-      setToggleWatchlist((prevState) => !prevState);
-      mutate('/api/v1/discover/watchlist');
-    } catch {
-      addToast(intl.formatMessage(messages.watchlistError), {
-        appearance: 'error',
-        autoDismiss: true,
-      });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
+  const { isPlexUser, onPlexWatchlist, addToPlex, removeFromPlex } =
+    usePlexWatchlist(!!isAddedToWatchlist);
 
   const onClickHideItemBtn = async (): Promise<void> => {
     setIsUpdating(true);
@@ -487,23 +407,23 @@ const TitleCard = ({
             </div>
             {showDetail && currentStatus !== MediaStatus.BLOCKLISTED && (
               <div className="flex flex-col gap-1">
-                {user?.userType === UserType.PLEX ? (
-                  toggleWatchlist ? (
+                {isPlexUser ? (
+                  onPlexWatchlist ? (
+                    <Button
+                      className="z-40"
+                      buttonSize={'sm'}
+                      onClick={() => removeFromPlex(id, mediaType, title)}
+                    >
+                      <MinusCircleIcon className={'h-3'} />
+                    </Button>
+                  ) : (
                     <Button
                       buttonType={'ghost'}
                       className="z-40"
                       buttonSize={'sm'}
-                      onClick={onClickPlexWatchlistBtn}
+                      onClick={() => addToPlex(id, mediaType, title)}
                     >
                       <StarIcon className={'h-3 text-amber-300'} />
-                    </Button>
-                  ) : (
-                    <Button
-                      className="z-40"
-                      buttonSize={'sm'}
-                      onClick={onClickPlexRemoveWatchlistBtn}
-                    >
-                      <MinusCircleIcon className={'h-3'} />
                     </Button>
                   )
                 ) : toggleWatchlist ? (
