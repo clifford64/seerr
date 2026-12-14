@@ -430,3 +430,166 @@ describe('PlexTvAPI.getWatchlist', () => {
     });
   });
 });
+
+describe('PlexTvAPI watchlist writes', () => {
+  beforeEach(() => {
+    cacheManager.getCache('plexwatchlist').flush();
+    cacheManager.getCache('plextv').flush();
+  });
+
+  afterEach(() => {
+    mock.restoreAll();
+    cacheManager.getCache('plexwatchlist').flush();
+    cacheManager.getCache('plextv').flush();
+  });
+
+  it('resolves a TMDB id to a ratingKey via the GUID path', async () => {
+    const api = new PlexTvAPI('token-resolve');
+    const seen: { url?: string; baseURL?: string }[] = [];
+
+    mock.method(
+      getAxios(api),
+      'get',
+      async (url: string, config?: AxiosRequestConfig) => {
+        seen.push({ url, baseURL: config?.baseURL });
+
+        return {
+          data: {
+            MediaContainer: {
+              Metadata: [
+                {
+                  ratingKey: 'rk-resolved',
+                  type: 'movie',
+                  title: 'Fight Club',
+                },
+              ],
+            },
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: {} as InternalAxiosRequestConfig,
+          request: {},
+        } as AxiosResponse;
+      }
+    );
+
+    const ratingKey = await api.resolveRatingKey(550, 'movie');
+
+    assert.equal(ratingKey, 'rk-resolved');
+    // The GUID must be URL encoded, or Plex reads the slashes as path separators.
+    assert.equal(seen[0]?.url, '/library/metadata/tmdb%3A%2F%2F550');
+    assert.equal(seen[0]?.baseURL, 'https://discover.provider.plex.tv');
+  });
+
+  it('throws when Plex has no metadata for the TMDB id', async () => {
+    const api = new PlexTvAPI('token-missing');
+
+    mock.method(
+      getAxios(api),
+      'get',
+      async () =>
+        ({
+          data: { MediaContainer: {} },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: {} as InternalAxiosRequestConfig,
+          request: {},
+        }) as AxiosResponse
+    );
+
+    await assert.rejects(
+      () => api.resolveRatingKey(999999, 'movie'),
+      /no metadata for tmdb:\/\/999999/
+    );
+  });
+
+  it('throws when the resolved item is the wrong type', async () => {
+    const api = new PlexTvAPI('token-mismatch');
+
+    mock.method(
+      getAxios(api),
+      'get',
+      async () =>
+        ({
+          data: {
+            MediaContainer: {
+              Metadata: [
+                {
+                  ratingKey: 'rk-episode',
+                  type: 'episode',
+                  title: 'An Episode',
+                },
+              ],
+            },
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: {} as InternalAxiosRequestConfig,
+          request: {},
+        }) as AxiosResponse
+    );
+
+    await assert.rejects(
+      () => api.resolveRatingKey(550, 'movie'),
+      /not a movie/
+    );
+  });
+
+  it('PUTs the add action with the ratingKey', async () => {
+    const api = new PlexTvAPI('token-add');
+    const seen: { url?: string; params?: unknown; baseURL?: string }[] = [];
+
+    mock.method(
+      getAxios(api),
+      'put',
+      async (url: string, _body: unknown, config?: AxiosRequestConfig) => {
+        seen.push({ url, params: config?.params, baseURL: config?.baseURL });
+
+        return {
+          data: {},
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: {} as InternalAxiosRequestConfig,
+          request: {},
+        } as AxiosResponse;
+      }
+    );
+
+    await api.addToWatchlist('rk-add');
+
+    assert.equal(seen[0]?.url, '/actions/addToWatchlist');
+    assert.deepEqual(seen[0]?.params, { ratingKey: 'rk-add' });
+    assert.equal(seen[0]?.baseURL, 'https://discover.provider.plex.tv');
+  });
+
+  it('PUTs the remove action with the ratingKey', async () => {
+    const api = new PlexTvAPI('token-remove');
+    const seen: { url?: string; params?: unknown }[] = [];
+
+    mock.method(
+      getAxios(api),
+      'put',
+      async (url: string, _body: unknown, config?: AxiosRequestConfig) => {
+        seen.push({ url, params: config?.params });
+
+        return {
+          data: {},
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: {} as InternalAxiosRequestConfig,
+          request: {},
+        } as AxiosResponse;
+      }
+    );
+
+    await api.removeFromWatchlist('rk-remove');
+
+    assert.equal(seen[0]?.url, '/actions/removeFromWatchlist');
+    assert.deepEqual(seen[0]?.params, { ratingKey: 'rk-remove' });
+  });
+});

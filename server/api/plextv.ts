@@ -477,6 +477,64 @@ class PlexTvAPI extends ExternalAPI {
     }
   }
 
+  /**
+   * Resolve a TMDB id to the Plex ratingKey the watchlist is keyed on.
+   *
+   * Plex's metadata service accepts a GUID shaped path, so this is an exact
+   * lookup rather than a text search. Without it there is no way to get from a
+   * TMDB id, which is all Seerr knows about, to a ratingKey.
+   */
+  public async resolveRatingKey(
+    tmdbId: number,
+    type: 'movie' | 'show'
+  ): Promise<string> {
+    const guid = `tmdb://${tmdbId}`;
+
+    const response = await this.getRolling<MetadataResponse>(
+      `/library/metadata/${encodeURIComponent(guid)}`,
+      { baseURL: 'https://discover.provider.plex.tv' }
+    );
+
+    const metadata =
+      response.MediaContainer?.Metadata?.[0] ??
+      response.MediaContainer?.Video?.[0];
+
+    if (!metadata) {
+      throw new Error(`Plex has no metadata for ${guid}`);
+    }
+
+    if (metadata.type !== type) {
+      throw new Error(`${guid} resolved to a ${metadata.type}, not a ${type}`);
+    }
+
+    if (!metadata.ratingKey) {
+      throw new Error(`${guid} resolved without a ratingKey`);
+    }
+
+    return metadata.ratingKey;
+  }
+
+  /**
+   * Add an item to the account's Plex watchlist.
+   *
+   * These action endpoints are undocumented but are the same ones
+   * python-plexapi calls from MyPlexAccount.addToWatchlist, and they are the
+   * only way to write to the watchlist programmatically.
+   */
+  public async addToWatchlist(ratingKey: string): Promise<void> {
+    await this.axios.put('/actions/addToWatchlist', null, {
+      params: { ratingKey },
+      baseURL: 'https://discover.provider.plex.tv',
+    });
+  }
+
+  public async removeFromWatchlist(ratingKey: string): Promise<void> {
+    await this.axios.put('/actions/removeFromWatchlist', null, {
+      params: { ratingKey },
+      baseURL: 'https://discover.provider.plex.tv',
+    });
+  }
+
   public async pingToken() {
     try {
       const response = await this.axios.get('/api/v2/ping', {
