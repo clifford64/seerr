@@ -558,14 +558,17 @@ class PlexTvAPI extends ExternalAPI {
    * only way to write to the watchlist programmatically.
    */
   public async addToWatchlist(ratingKey: string): Promise<void> {
-    await this.axios.put('/actions/addToWatchlist', null, {
+    // Passing null here would have axios serialise the literal string "null"
+    // as the request body, and Plex answers that with a 500. These actions
+    // take everything they need in the query string.
+    await this.axios.put('/actions/addToWatchlist', undefined, {
       params: { ratingKey },
       baseURL: 'https://discover.provider.plex.tv',
     });
   }
 
   public async removeFromWatchlist(ratingKey: string): Promise<void> {
-    await this.axios.put('/actions/removeFromWatchlist', null, {
+    await this.axios.put('/actions/removeFromWatchlist', undefined, {
       params: { ratingKey },
       baseURL: 'https://discover.provider.plex.tv',
     });

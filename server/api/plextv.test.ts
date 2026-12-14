@@ -626,13 +626,23 @@ describe('PlexTvAPI watchlist writes', () => {
 
   it('PUTs the add action with the ratingKey', async () => {
     const api = new PlexTvAPI('token-add');
-    const seen: { url?: string; params?: unknown; baseURL?: string }[] = [];
+    const seen: {
+      url?: string;
+      body?: unknown;
+      params?: unknown;
+      baseURL?: string;
+    }[] = [];
 
     mock.method(
       getAxios(api),
       'put',
-      async (url: string, _body: unknown, config?: AxiosRequestConfig) => {
-        seen.push({ url, params: config?.params, baseURL: config?.baseURL });
+      async (url: string, body: unknown, config?: AxiosRequestConfig) => {
+        seen.push({
+          url,
+          body,
+          params: config?.params,
+          baseURL: config?.baseURL,
+        });
 
         return {
           data: {},
@@ -648,19 +658,22 @@ describe('PlexTvAPI watchlist writes', () => {
     await api.addToWatchlist('rk-add');
 
     assert.equal(seen[0]?.url, '/actions/addToWatchlist');
+    // A null body would be serialised as the literal string "null", and Plex
+    // answers that with a 500. These actions take no body at all.
+    assert.equal(seen[0]?.body, undefined);
     assert.deepEqual(seen[0]?.params, { ratingKey: 'rk-add' });
     assert.equal(seen[0]?.baseURL, 'https://discover.provider.plex.tv');
   });
 
   it('PUTs the remove action with the ratingKey', async () => {
     const api = new PlexTvAPI('token-remove');
-    const seen: { url?: string; params?: unknown }[] = [];
+    const seen: { url?: string; body?: unknown; params?: unknown }[] = [];
 
     mock.method(
       getAxios(api),
       'put',
-      async (url: string, _body: unknown, config?: AxiosRequestConfig) => {
-        seen.push({ url, params: config?.params });
+      async (url: string, body: unknown, config?: AxiosRequestConfig) => {
+        seen.push({ url, body, params: config?.params });
 
         return {
           data: {},
@@ -676,6 +689,7 @@ describe('PlexTvAPI watchlist writes', () => {
     await api.removeFromWatchlist('rk-remove');
 
     assert.equal(seen[0]?.url, '/actions/removeFromWatchlist');
+    assert.equal(seen[0]?.body, undefined);
     assert.deepEqual(seen[0]?.params, { ratingKey: 'rk-remove' });
   });
 });

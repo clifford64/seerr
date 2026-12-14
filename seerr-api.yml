@@ -61,6 +61,66 @@ components:
         userId:
           type: number
           example: 1
+    PlexWatchlistItem:
+      type: object
+      properties:
+        ratingKey:
+          type: string
+        tmdbId:
+          type: number
+          example: 1
+        mediaType:
+          type: string
+          enum:
+            - movie
+            - tv
+        title:
+          type: string
+    PlexWatchlist:
+      type: object
+      properties:
+        totalSize:
+          type: number
+          example: 1
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlexWatchlistItem'
+    PlexWatchlistRequest:
+      type: object
+      required:
+        - tmdbId
+        - mediaType
+        - title
+      properties:
+        tmdbId:
+          type: number
+          example: 550
+        mediaType:
+          type: string
+          enum:
+            - movie
+            - tv
+        title:
+          type: string
+          example: Fight Club
+    PlexWatchlistMutation:
+      type: object
+      properties:
+        tmdbId:
+          type: number
+          example: 1
+        mediaType:
+          type: string
+          enum:
+            - movie
+            - tv
+        ratingKey:
+          type: string
+        changed:
+          type: boolean
+        onWatchlist:
+          type: boolean
     WatchlistRequest:
       type: object
       required:
@@ -5108,6 +5168,74 @@ paths:
       responses:
         '204':
           description: Succesfully removed watchlist item
+  /plex-watchlist:
+    get:
+      summary: Get the Plex watchlist
+      description: Returns the items on the signed-in user's Plex watchlist.
+      tags:
+        - plex-watchlist
+      responses:
+        '200':
+          description: Plex watchlist returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlexWatchlist'
+    post:
+      summary: Add an item to the Plex watchlist
+      description: >
+        Adds an item by TMDB id. Plex is searched by title and the result is
+        confirmed against the item's TMDB guid, so a same-titled film cannot
+        be added by mistake. Adding something already listed is a no-op.
+      tags:
+        - plex-watchlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlexWatchlistRequest'
+      responses:
+        '200':
+          description: Item was already on the Plex watchlist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlexWatchlistMutation'
+        '201':
+          description: Item added to the Plex watchlist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlexWatchlistMutation'
+  /plex-watchlist/{tmdbId}:
+    delete:
+      summary: Remove an item from the Plex watchlist
+      tags:
+        - plex-watchlist
+      parameters:
+        - in: path
+          name: tmdbId
+          description: TMDB ID
+          required: true
+          example: '1'
+          schema:
+            type: string
+        - in: query
+          name: mediaType
+          required: true
+          schema:
+            type: string
+            enum:
+              - movie
+              - tv
+      responses:
+        '200':
+          description: Plex watchlist mutation returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlexWatchlistMutation'
   /user/{userId}/watchlist:
     get:
       summary: Get the Plex watchlist for a specific user
