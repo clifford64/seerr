@@ -22,6 +22,7 @@ import {
   MinusCircleIcon,
   StarIcon,
 } from '@heroicons/react/24/outline';
+import { StarIcon as StarIconSolid } from '@heroicons/react/24/solid';
 import { MediaStatus } from '@server/constants/media';
 import type { Watchlist } from '@server/entity/Watchlist';
 import type { MediaType } from '@server/models/Search';
@@ -419,7 +420,7 @@ const TitleCard = ({
                       buttonSize={'sm'}
                       onClick={() => removeFromPlex(title)}
                     >
-                      <MinusCircleIcon className={'h-3'} />
+                      <StarIconSolid className={'h-3 text-amber-300'} />
                     </Button>
                   ) : (
                     <Button

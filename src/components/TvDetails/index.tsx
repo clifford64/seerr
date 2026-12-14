@@ -42,7 +42,10 @@ import {
   DisclosurePanel,
   Transition,
 } from '@headlessui/react';
-import { ChevronDownIcon } from '@heroicons/react/24/outline';
+import {
+  ChevronDownIcon,
+  StarIcon as StarIconOutline,
+} from '@heroicons/react/24/outline';
 import {
   ArrowRightCircleIcon,
   CogIcon,
@@ -673,7 +676,11 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
                         buttonSize={'md'}
                         onClick={() => removeFromPlex(tv?.name)}
                       >
-                        {isPlexUpdating ? <Spinner /> : <MinusCircleIcon />}
+                        {isPlexUpdating ? (
+                          <Spinner />
+                        ) : (
+                          <StarIcon className={'text-amber-300'} />
+                        )}
                       </Button>
                     </Tooltip>
                   ) : (
@@ -689,7 +696,7 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
                         {isPlexUpdating ? (
                           <Spinner />
                         ) : (
-                          <StarIcon className={'text-amber-300'} />
+                          <StarIconOutline className={'text-amber-300'} />
                         )}
                       </Button>
                     </Tooltip>

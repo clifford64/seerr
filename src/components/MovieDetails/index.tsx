@@ -48,6 +48,7 @@ import {
 import {
   ChevronDoubleDownIcon,
   ChevronDoubleUpIcon,
+  StarIcon as StarIconSolid,
 } from '@heroicons/react/24/solid';
 import { type RatingResponse } from '@server/api/ratings';
 import { IssueStatus } from '@server/constants/issue';
@@ -617,7 +618,11 @@ const MovieDetails = ({ movie }: MovieDetailsProps) => {
                         buttonSize={'md'}
                         onClick={() => removeFromPlex(movie?.title)}
                       >
-                        {isPlexUpdating ? <Spinner /> : <MinusCircleIcon />}
+                        {isPlexUpdating ? (
+                          <Spinner />
+                        ) : (
+                          <StarIconSolid className={'text-amber-300'} />
+                        )}
                       </Button>
                     </Tooltip>
                   ) : (

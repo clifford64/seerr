@@ -14,6 +14,8 @@ const messages = defineMessages('components.TitleCard', {
     '<strong>{title}</strong> added to your <PlexLink>Plex watchlist</PlexLink>.',
   plexWatchlistDeleted:
     '<strong>{title}</strong> removed from your <PlexLink>Plex watchlist</PlexLink>.',
+  plexWatchlistAlready:
+    '<strong>{title}</strong> is already on your <PlexLink>Plex watchlist</PlexLink>.',
   plexWatchlistError:
     'Something went wrong updating your Plex watchlist. Please try again.',
 });
@@ -155,12 +157,18 @@ export default function usePlexWatchlist(tmdbId?: number, mediaType?: string) {
             : null
         );
 
+        // Plex reports whether it actually changed anything, so say so rather
+        // than claiming an add that was already in place.
+        const alreadyPresent = action === 'add' && !response.data.changed;
+
         addToast(
           <span>
             {intl.formatMessage(
-              action === 'add'
-                ? messages.plexWatchlistSuccess
-                : messages.plexWatchlistDeleted,
+              alreadyPresent
+                ? messages.plexWatchlistAlready
+                : action === 'add'
+                  ? messages.plexWatchlistSuccess
+                  : messages.plexWatchlistDeleted,
               { title, PlexLink: plexLink }
             )}
           </span>,
@@ -176,6 +184,9 @@ export default function usePlexWatchlist(tmdbId?: number, mediaType?: string) {
         });
       } finally {
         setIsUpdating(false);
+        // The optimistic update above is provisional; revalidate so the
+        // server's view is what ends up on screen.
+        mutate(PLEX_WATCHLIST_KEY);
         mutate('/api/v1/discover/watchlist');
       }
     },

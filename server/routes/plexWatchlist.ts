@@ -72,14 +72,25 @@ plexWatchlistRoutes.get('/', async (req, res, next) => {
       size: WATCHLIST_SIZE,
     });
 
+    const results = watchlist.items.map((item) => ({
+      ratingKey: item.ratingKey,
+      tmdbId: item.tmdbId,
+      mediaType: item.type === 'show' ? MediaType.TV : MediaType.MOVIE,
+      title: item.title,
+    }));
+
+    // Without this a client that never calls the endpoint is indistinguishable
+    // from one whose calls all fail, since neither produces a log line.
+    logger.info('Read Plex watchlist', {
+      label: 'Plex Watchlist',
+      userId: req.user.id,
+      totalSize: watchlist.totalSize,
+      returned: results.length,
+    });
+
     return res.json({
       totalSize: watchlist.totalSize,
-      results: watchlist.items.map((item) => ({
-        ratingKey: item.ratingKey,
-        tmdbId: item.tmdbId,
-        mediaType: item.type === 'show' ? MediaType.TV : MediaType.MOVIE,
-        title: item.title,
-      })),
+      results,
     });
   } catch (error) {
     logger.error('Failed to read Plex watchlist', {
