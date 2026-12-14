@@ -124,6 +124,12 @@ export default function usePlexWatchlist(tmdbId?: number, mediaType?: string) {
         return;
       }
 
+      // Plex has no way to look an item up by TMDB id, so without a title
+      // there is nothing to search on and the add cannot be resolved.
+      if (action === 'add' && !title) {
+        return;
+      }
+
       setIsUpdating(true);
 
       try {
@@ -132,6 +138,7 @@ export default function usePlexWatchlist(tmdbId?: number, mediaType?: string) {
             ? await axios.post<PlexWatchlistMutation>(PLEX_WATCHLIST_KEY, {
                 tmdbId,
                 mediaType,
+                title,
               })
             : await axios.delete<PlexWatchlistMutation>(
                 `${PLEX_WATCHLIST_KEY}/${tmdbId}?mediaType=${mediaType}`

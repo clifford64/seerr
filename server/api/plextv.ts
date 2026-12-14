@@ -143,6 +143,14 @@ interface MetadataResponse {
   };
 }
 
+interface SearchResponse {
+  MediaContainer?: {
+    SearchResults?: {
+      SearchResult?: { Metadata?: PlexMetadataItem }[];
+    }[];
+  };
+}
+
 export interface PlexWatchlistItem {
   ratingKey: string;
   tmdbId: number;
@@ -157,6 +165,13 @@ export interface PlexWatchlistCache {
 }
 
 export const WATCHLIST_METADATA_CONCURRENCY = 5;
+
+/**
+ * How many search hits to inspect before giving up on a resolve. Titles are
+ * shared across unrelated films, so a handful of candidates is plenty and
+ * keeps the metadata lookups bounded.
+ */
+export const RESOLVE_CANDIDATE_LIMIT = 10;
 
 async function mapWithConcurrency<T, R>(
   items: readonly T[],
@@ -480,38 +495,59 @@ class PlexTvAPI extends ExternalAPI {
   /**
    * Resolve a TMDB id to the Plex ratingKey the watchlist is keyed on.
    *
-   * Plex's metadata service accepts a GUID shaped path, so this is an exact
-   * lookup rather than a text search. Without it there is no way to get from a
-   * TMDB id, which is all Seerr knows about, to a ratingKey.
+   * Plex exposes no endpoint that looks metadata up by an external guid, so
+   * this searches by title and then confirms each candidate against the TMDB
+   * guid its metadata reports. Searching alone is not enough: a TMDB id used
+   * as a query returns unrelated titles, and several films share a title.
    */
   public async resolveRatingKey(
     tmdbId: number,
-    type: 'movie' | 'show'
+    type: 'movie' | 'show',
+    title: string
   ): Promise<string> {
-    const guid = `tmdb://${tmdbId}`;
-
-    const response = await this.getRolling<MetadataResponse>(
-      `/library/metadata/${encodeURIComponent(guid)}`,
-      { baseURL: 'https://discover.provider.plex.tv' }
+    const searchResponse = await this.getRolling<SearchResponse>(
+      '/library/search',
+      {
+        params: {
+          query: title,
+          searchProviders: 'discover',
+          searchTypes: type === 'movie' ? 'movies' : 'tv',
+        },
+        baseURL: 'https://discover.provider.plex.tv',
+      }
     );
 
-    const metadata =
-      response.MediaContainer?.Metadata?.[0] ??
-      response.MediaContainer?.Video?.[0];
+    const candidates = (searchResponse.MediaContainer?.SearchResults ?? [])
+      .flatMap((group) => group.SearchResult ?? [])
+      .map((result) => result?.Metadata?.ratingKey)
+      .filter((ratingKey): ratingKey is string => !!ratingKey);
 
-    if (!metadata) {
-      throw new Error(`Plex has no metadata for ${guid}`);
+    for (const ratingKey of candidates.slice(0, RESOLVE_CANDIDATE_LIMIT)) {
+      const metadataResponse = await this.getRolling<MetadataResponse>(
+        `/library/metadata/${ratingKey}`,
+        { baseURL: 'https://discover.provider.plex.tv' }
+      );
+
+      const metadata =
+        metadataResponse.MediaContainer?.Metadata?.[0] ??
+        metadataResponse.MediaContainer?.Video?.[0];
+
+      if (metadata?.type !== type) {
+        continue;
+      }
+
+      const tmdbGuid = metadata.Guid?.find((guid) =>
+        guid.id.startsWith('tmdb')
+      );
+
+      if (tmdbGuid && Number(tmdbGuid.id.split('//')[1]) === tmdbId) {
+        return metadata.ratingKey;
+      }
     }
 
-    if (metadata.type !== type) {
-      throw new Error(`${guid} resolved to a ${metadata.type}, not a ${type}`);
-    }
-
-    if (!metadata.ratingKey) {
-      throw new Error(`${guid} resolved without a ratingKey`);
-    }
-
-    return metadata.ratingKey;
+    throw new Error(
+      `Plex has no ${type} matching tmdb://${tmdbId} for "${title}"`
+    );
   }
 
   /**

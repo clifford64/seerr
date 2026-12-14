@@ -9,15 +9,18 @@ import { z } from 'zod';
 const plexWatchlistRoutes = Router();
 
 /**
- * Plex pages the watchlist with X-Plex-Container-Size. Paging further is not
- * safe here: getWatchlist replays its cached ETag response and ignores the
- * requested offset, so a second page would return the first one again.
+ * Plex pages the watchlist with X-Plex-Container-Size but stops returning
+ * items somewhere past 200, and paging is not safe here: getWatchlist replays
+ * its cached ETag response and ignores the requested offset, so a second page
+ * would return the first one again.
  */
-const WATCHLIST_SIZE = 100;
+const WATCHLIST_SIZE = 200;
 
 const plexWatchlistCreate = z.object({
   tmdbId: z.coerce.number().int().positive(),
   mediaType: z.nativeEnum(MediaType),
+  // Plex cannot be queried by TMDB id, so the title is what it searches on.
+  title: z.string().min(1),
 });
 
 interface PlexWatchlistMutationResponse {
@@ -102,7 +105,7 @@ plexWatchlistRoutes.post('/', async (req, res, next) => {
     return next({ status: 400, message: 'Invalid request body.' });
   }
 
-  const { tmdbId, mediaType } = values.data;
+  const { tmdbId, mediaType, title } = values.data;
   const plexToken = await getUserPlexToken(req.user.id);
 
   if (!plexToken) {
@@ -127,7 +130,8 @@ plexWatchlistRoutes.post('/', async (req, res, next) => {
     );
 
     const ratingKey =
-      existing?.ratingKey ?? (await plex.resolveRatingKey(tmdbId, plexType));
+      existing?.ratingKey ??
+      (await plex.resolveRatingKey(tmdbId, plexType, title));
 
     if (!existing) {
       await plex.addToWatchlist(ratingKey);
@@ -137,6 +141,7 @@ plexWatchlistRoutes.post('/', async (req, res, next) => {
       label: 'Plex Watchlist',
       tmdbId,
       mediaType,
+      title,
       ratingKey,
       alreadyPresent: !!existing,
     });

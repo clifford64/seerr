@@ -443,24 +443,58 @@ describe('PlexTvAPI watchlist writes', () => {
     cacheManager.getCache('plextv').flush();
   });
 
-  it('resolves a TMDB id to a ratingKey via the GUID path', async () => {
+  it('resolves a TMDB id by searching the title and confirming the guid', async () => {
     const api = new PlexTvAPI('token-resolve');
-    const seen: { url?: string; baseURL?: string }[] = [];
+    const seen: { url?: string; params?: unknown }[] = [];
 
     mock.method(
       getAxios(api),
       'get',
       async (url: string, config?: AxiosRequestConfig) => {
-        seen.push({ url, baseURL: config?.baseURL });
+        seen.push({ url, params: config?.params });
+
+        if (url?.includes('/library/search')) {
+          return {
+            data: {
+              MediaContainer: {
+                SearchResults: [
+                  {
+                    SearchResult: [
+                      { Metadata: { ratingKey: 'rk-lookalike' } },
+                      { Metadata: { ratingKey: 'rk-right' } },
+                    ],
+                  },
+                ],
+              },
+            },
+            status: 200,
+            statusText: 'OK',
+            headers: {},
+            config: {} as InternalAxiosRequestConfig,
+            request: {},
+          } as AxiosResponse;
+        }
+
+        // A same-titled film that is not the one we want. Matching on title
+        // alone would have returned this one.
+        const ratingKey = url?.split('/library/metadata/')[1];
 
         return {
           data: {
             MediaContainer: {
               Metadata: [
                 {
-                  ratingKey: 'rk-resolved',
+                  ratingKey,
                   type: 'movie',
                   title: 'Fight Club',
+                  Guid: [
+                    {
+                      id:
+                        ratingKey === 'rk-right'
+                          ? ('tmdb://550' as const)
+                          : ('tmdb://111' as const),
+                    },
+                  ],
                 },
               ],
             },
@@ -474,39 +508,100 @@ describe('PlexTvAPI watchlist writes', () => {
       }
     );
 
-    const ratingKey = await api.resolveRatingKey(550, 'movie');
+    const ratingKey = await api.resolveRatingKey(550, 'movie', 'Fight Club');
 
-    assert.equal(ratingKey, 'rk-resolved');
-    // The GUID must be URL encoded, or Plex reads the slashes as path separators.
-    assert.equal(seen[0]?.url, '/library/metadata/tmdb%3A%2F%2F550');
-    assert.equal(seen[0]?.baseURL, 'https://discover.provider.plex.tv');
+    assert.equal(ratingKey, 'rk-right');
+    assert.equal(seen[0]?.url, '/library/search');
+    assert.deepEqual(seen[0]?.params, {
+      query: 'Fight Club',
+      searchProviders: 'discover',
+      searchTypes: 'movies',
+    });
   });
 
-  it('throws when Plex has no metadata for the TMDB id', async () => {
-    const api = new PlexTvAPI('token-missing');
+  it('searches with the tv type for shows', async () => {
+    const api = new PlexTvAPI('token-show');
+    const seen: { params?: unknown }[] = [];
 
     mock.method(
       getAxios(api),
       'get',
-      async () =>
-        ({
-          data: { MediaContainer: {} },
+      async (_url: string, config?: AxiosRequestConfig) => {
+        seen.push({ params: config?.params });
+
+        return {
+          data: {
+            MediaContainer: { SearchResults: [] },
+          },
           status: 200,
           statusText: 'OK',
           headers: {},
           config: {} as InternalAxiosRequestConfig,
           request: {},
-        }) as AxiosResponse
+        } as AxiosResponse;
+      }
     );
 
+    await assert.rejects(() =>
+      api.resolveRatingKey(550, 'show', 'Arrested Development')
+    );
+    assert.deepEqual(seen[0]?.params, {
+      query: 'Arrested Development',
+      searchProviders: 'discover',
+      searchTypes: 'tv',
+    });
+  });
+
+  it('throws when no candidate matches the TMDB id', async () => {
+    const api = new PlexTvAPI('token-nomatch');
+
+    mock.method(getAxios(api), 'get', async (url: string) => {
+      if (url?.includes('/library/search')) {
+        return {
+          data: {
+            MediaContainer: {
+              SearchResults: [
+                { SearchResult: [{ Metadata: { ratingKey: 'rk-other' } }] },
+              ],
+            },
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: {} as InternalAxiosRequestConfig,
+          request: {},
+        } as AxiosResponse;
+      }
+
+      return {
+        data: {
+          MediaContainer: {
+            Metadata: [
+              {
+                ratingKey: 'rk-other',
+                type: 'movie',
+                title: 'Something Else',
+                Guid: [{ id: 'tmdb://111' as const }],
+              },
+            ],
+          },
+        },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config: {} as InternalAxiosRequestConfig,
+        request: {},
+      } as AxiosResponse;
+    });
+
     await assert.rejects(
-      () => api.resolveRatingKey(999999, 'movie'),
-      /no metadata for tmdb:\/\/999999/
+      () => api.resolveRatingKey(550, 'movie', 'Fight Club'),
+      /no movie matching tmdb:\/\/550/
     );
   });
 
-  it('throws when the resolved item is the wrong type', async () => {
-    const api = new PlexTvAPI('token-mismatch');
+  it('throws when Plex returns no search results', async () => {
+    const api = new PlexTvAPI('token-empty-search');
 
     mock.method(
       getAxios(api),
@@ -514,15 +609,7 @@ describe('PlexTvAPI watchlist writes', () => {
       async () =>
         ({
           data: {
-            MediaContainer: {
-              Metadata: [
-                {
-                  ratingKey: 'rk-episode',
-                  type: 'episode',
-                  title: 'An Episode',
-                },
-              ],
-            },
+            MediaContainer: { SearchResults: [] },
           },
           status: 200,
           statusText: 'OK',
@@ -532,9 +619,8 @@ describe('PlexTvAPI watchlist writes', () => {
         }) as AxiosResponse
     );
 
-    await assert.rejects(
-      () => api.resolveRatingKey(550, 'movie'),
-      /not a movie/
+    await assert.rejects(() =>
+      api.resolveRatingKey(999999, 'movie', 'Nothing Here')
     );
   });
 
