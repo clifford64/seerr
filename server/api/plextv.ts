@@ -167,6 +167,17 @@ export interface PlexWatchlistCache {
 export const WATCHLIST_METADATA_CONCURRENCY = 5;
 
 /**
+ * Page size for walking the whole watchlist. Plex rejects some container sizes
+ * outright with "Invalid value provided for x-plex-container-size!", so the
+ * list is read in pages of a size the API has always accepted rather than in
+ * one large request.
+ */
+export const WATCHLIST_PAGE_SIZE = 100;
+
+/** Hard stop so a watchlist that keeps growing cannot page forever. */
+export const WATCHLIST_MAX_ITEMS = 2000;
+
+/**
  * How many search hits to inspect before giving up on a resolve. Titles are
  * shared across unrelated films, so a handful of candidates is plenty and
  * keeps the metadata lookups bounded.
@@ -514,6 +525,38 @@ class PlexTvAPI extends ExternalAPI {
         items: [],
       };
     }
+  }
+
+  /**
+   * Reads the entire watchlist.
+   *
+   * A single large page is not safe: Plex rejects some container sizes with a
+   * 400, and the size it accepts has been observed to vary. Paging in a
+   * modest page is both safe and complete. getWatchlist caches on the token
+   * and Plex returns a fresh body whenever the requested page differs, so
+   * walking the offsets does not replay the first page.
+   */
+  public async getFullWatchlist(): Promise<{
+    totalSize: number;
+    items: PlexWatchlistItem[];
+  }> {
+    const items: PlexWatchlistItem[] = [];
+    let offset = 0;
+    let totalSize = 0;
+
+    do {
+      const page = await this.getWatchlist({
+        offset,
+        size: WATCHLIST_PAGE_SIZE,
+        throwOnError: true,
+      });
+
+      totalSize = page.totalSize;
+      items.push(...page.items);
+      offset += WATCHLIST_PAGE_SIZE;
+    } while (offset < totalSize && offset <= WATCHLIST_MAX_ITEMS);
+
+    return { totalSize, items };
   }
 
   /**

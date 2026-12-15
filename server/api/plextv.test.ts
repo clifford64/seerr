@@ -1,5 +1,6 @@
 import PlexTvAPI, {
   WATCHLIST_METADATA_CONCURRENCY,
+  WATCHLIST_PAGE_SIZE,
   type PlexWatchlistCache,
 } from '@server/api/plextv';
 import cacheManager from '@server/lib/cache';
@@ -428,6 +429,126 @@ describe('PlexTvAPI.getWatchlist', () => {
         },
       ],
     });
+  });
+});
+
+describe('PlexTvAPI.getFullWatchlist', () => {
+  beforeEach(() => {
+    cacheManager.getCache('plexwatchlist').flush();
+    cacheManager.getCache('plextv').flush();
+  });
+
+  afterEach(() => {
+    mock.restoreAll();
+    cacheManager.getCache('plexwatchlist').flush();
+    cacheManager.getCache('plextv').flush();
+  });
+
+  it('pages through the whole watchlist rather than one large request', async () => {
+    const api = new PlexTvAPI('token-paging');
+    const pageSizes = new Set<number>();
+
+    mock.method(
+      getAxios(api),
+      'get',
+      async (url: string, config?: AxiosRequestConfig) => {
+        const offset = Number(config?.params?.['X-Plex-Container-Start']);
+        const size = Number(config?.params?.['X-Plex-Container-Size']);
+
+        if (url?.includes('/library/sections/watchlist/all')) {
+          pageSizes.add(size);
+
+          const all = Array.from({ length: 150 }, (_, index) => ({
+            ratingKey: `rk-${index + 1}`,
+          }));
+
+          return {
+            data: {
+              MediaContainer: {
+                totalSize: 150,
+                Metadata: all.slice(offset, offset + size),
+              },
+            },
+            status: 200,
+            headers: {},
+          } as AxiosResponse;
+        }
+
+        const ratingKey = url?.split('/library/metadata/')[1] ?? '';
+
+        return {
+          data: {
+            MediaContainer: {
+              Metadata: [
+                {
+                  ratingKey,
+                  type: 'movie' as const,
+                  title: `Movie ${ratingKey}`,
+                  Guid: [{ id: 'tmdb://1' as const }],
+                },
+              ],
+            },
+          },
+          status: 200,
+          headers: {},
+        } as AxiosResponse;
+      }
+    );
+
+    const result = await api.getFullWatchlist();
+
+    assert.equal(result.totalSize, 150);
+    assert.equal(result.items.length, 150);
+    // Plex rejects some container sizes outright, so no page may exceed it.
+    assert.deepEqual([...pageSizes], [WATCHLIST_PAGE_SIZE]);
+  });
+
+  it('stops once the whole list has been read', async () => {
+    const api = new PlexTvAPI('token-single-page');
+    let watchlistCalls = 0;
+
+    mock.method(getAxios(api), 'get', async (url: string) => {
+      if (url?.includes('/library/sections/watchlist/all')) {
+        watchlistCalls += 1;
+
+        return {
+          data: {
+            MediaContainer: {
+              totalSize: 10,
+              Metadata: Array.from({ length: 10 }, (_, index) => ({
+                ratingKey: `rk-${index + 1}`,
+              })),
+            },
+          },
+          status: 200,
+          headers: {},
+        } as AxiosResponse;
+      }
+
+      const ratingKey = url?.split('/library/metadata/')[1] ?? '';
+
+      return {
+        data: {
+          MediaContainer: {
+            Metadata: [
+              {
+                ratingKey,
+                type: 'movie' as const,
+                title: `Movie ${ratingKey}`,
+                Guid: [{ id: 'tmdb://1' as const }],
+              },
+            ],
+          },
+        },
+        status: 200,
+        headers: {},
+      } as AxiosResponse;
+    });
+
+    const result = await api.getFullWatchlist();
+
+    assert.equal(result.items.length, 10);
+    assert.equal(watchlistCalls, 1);
   });
 });
 

@@ -8,14 +8,6 @@ import { z } from 'zod';
 
 const plexWatchlistRoutes = Router();
 
-/**
- * Plex pages the watchlist with X-Plex-Container-Size but stops returning
- * items somewhere past 200, and paging is not safe here: getWatchlist replays
- * its cached ETag response and ignores the requested offset, so a second page
- * would return the first one again.
- */
-const WATCHLIST_SIZE = 200;
-
 const plexWatchlistCreate = z.object({
   tmdbId: z.coerce.number().int().positive(),
   mediaType: z.nativeEnum(MediaType),
@@ -67,11 +59,7 @@ plexWatchlistRoutes.get('/', async (req, res, next) => {
   }
 
   try {
-    const watchlist = await new PlexTvAPI(plexToken).getWatchlist({
-      offset: 0,
-      size: WATCHLIST_SIZE,
-      throwOnError: true,
-    });
+    const watchlist = await new PlexTvAPI(plexToken).getFullWatchlist();
 
     const results = watchlist.items.map((item) => ({
       ratingKey: item.ratingKey,
@@ -133,11 +121,7 @@ plexWatchlistRoutes.post('/', async (req, res, next) => {
 
     // Plex rejects adding something that is already on the list, and the
     // button can be showing a stale state, so check before writing.
-    const watchlist = await plex.getWatchlist({
-      offset: 0,
-      size: WATCHLIST_SIZE,
-      throwOnError: true,
-    });
+    const watchlist = await plex.getFullWatchlist();
     const existing = watchlist.items.find(
       (item) => item.tmdbId === tmdbId && item.type === plexType
     );
@@ -214,11 +198,7 @@ plexWatchlistRoutes.delete('/:tmdbId', async (req, res, next) => {
     // The watchlist is small enough to page through, and it is the only
     // reliable way to get from a TMDB id back to the ratingKey that is
     // currently on the list.
-    const watchlist = await plex.getWatchlist({
-      offset: 0,
-      size: WATCHLIST_SIZE,
-      throwOnError: true,
-    });
+    const watchlist = await plex.getFullWatchlist();
     const plexType = plexTypeFor(mediaType);
 
     const entry = watchlist.items.find(
