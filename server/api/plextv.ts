@@ -345,6 +345,9 @@ class PlexTvAPI extends ExternalAPI {
         `/library/metadata/${watchlistItem.ratingKey}`,
         {
           baseURL: 'https://discover.provider.plex.tv',
+          headers: {
+            Accept: 'application/json',
+          },
         }
       );
     } catch (e) {
@@ -533,6 +536,10 @@ class PlexTvAPI extends ExternalAPI {
           query: title,
           searchProviders: 'discover',
           searchTypes: type === 'movie' ? 'movies' : 'tv',
+          limit: 30,
+        },
+        headers: {
+          Accept: 'application/json',
         },
         baseURL: 'https://discover.provider.plex.tv',
       }
@@ -546,7 +553,12 @@ class PlexTvAPI extends ExternalAPI {
     for (const ratingKey of candidates.slice(0, RESOLVE_CANDIDATE_LIMIT)) {
       const metadataResponse = await this.getRolling<MetadataResponse>(
         `/library/metadata/${ratingKey}`,
-        { baseURL: 'https://discover.provider.plex.tv' }
+        {
+          baseURL: 'https://discover.provider.plex.tv',
+          headers: {
+            Accept: 'application/json',
+          },
+        }
       );
 
       const metadata =

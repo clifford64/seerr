@@ -515,6 +515,7 @@ describe('PlexTvAPI watchlist writes', () => {
     assert.deepEqual(seen[0]?.params, {
       query: 'Fight Club',
       searchProviders: 'discover',
+      limit: 30,
       searchTypes: 'movies',
     });
   });
@@ -548,6 +549,7 @@ describe('PlexTvAPI watchlist writes', () => {
     assert.deepEqual(seen[0]?.params, {
       query: 'Arrested Development',
       searchProviders: 'discover',
+      limit: 30,
       searchTypes: 'tv',
     });
   });
