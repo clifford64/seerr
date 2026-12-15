@@ -178,6 +178,16 @@ export const WATCHLIST_PAGE_SIZE = 100;
 export const WATCHLIST_MAX_ITEMS = 2000;
 
 /**
+ * How long an assembled watchlist is reused, in seconds.
+ *
+ * The UI asks the same question on every page load, and re-reading the whole
+ * list each time is the expensive part of this feature. Mutations made through
+ * Seerr invalidate it immediately, so this window only affects changes made
+ * directly in Plex.
+ */
+export const FULL_WATCHLIST_TTL = 60;
+
+/**
  * How many search hits to inspect before giving up on a resolve. Titles are
  * shared across unrelated films, so a handful of candidates is plenty and
  * keeps the metadata lookups bounded.
@@ -536,10 +546,34 @@ class PlexTvAPI extends ExternalAPI {
    * and Plex returns a fresh body whenever the requested page differs, so
    * walking the offsets does not replay the first page.
    */
+  /**
+   * Reads the entire watchlist.
+   *
+   * A single large page is not safe: Plex rejects some container sizes with a
+   * 400, and the size it accepts has been observed to vary. Paging in a
+   * modest page is both safe and complete.
+   *
+   * The assembled list is cached per user, because every page load asks the
+   * same question and re-reading hundreds of items each time is wasteful. The
+   * cache is keyed separately from the raw page cache, which getWatchlist
+   * overwrites on every page and therefore cannot serve this.
+   */
   public async getFullWatchlist(): Promise<{
     totalSize: number;
     items: PlexWatchlistItem[];
   }> {
+    const cache = cacheManager.getCache('plexwatchlist').data;
+    const cacheKey = `${this.authToken}:full`;
+
+    const cached = cache.get<{
+      totalSize: number;
+      items: PlexWatchlistItem[];
+    }>(cacheKey);
+
+    if (cached) {
+      return cached;
+    }
+
     const items: PlexWatchlistItem[] = [];
     let offset = 0;
     let totalSize = 0;
@@ -556,7 +590,32 @@ class PlexTvAPI extends ExternalAPI {
       offset += WATCHLIST_PAGE_SIZE;
     } while (offset < totalSize && offset <= WATCHLIST_MAX_ITEMS);
 
+    // Never let a list longer than the limit look complete.
+    if (totalSize > WATCHLIST_MAX_ITEMS) {
+      logger.warn(
+        'Plex watchlist is longer than the read limit, results are partial',
+        {
+          label: 'Plex.TV Metadata API',
+          totalSize,
+          limit: WATCHLIST_MAX_ITEMS,
+          returned: items.length,
+        }
+      );
+    }
+
+    cache.set(cacheKey, { totalSize, items }, FULL_WATCHLIST_TTL);
+
     return { totalSize, items };
+  }
+
+  /**
+   * Drops the assembled watchlist so the next read goes back to Plex.
+   *
+   * Called after a write, so an item added or removed through Seerr is
+   * reflected immediately rather than after the cache expires.
+   */
+  public invalidateFullWatchlist(): void {
+    cacheManager.getCache('plexwatchlist').data.del(`${this.authToken}:full`);
   }
 
   /**

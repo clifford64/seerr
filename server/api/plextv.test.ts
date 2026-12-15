@@ -550,6 +550,108 @@ describe('PlexTvAPI.getFullWatchlist', () => {
     assert.equal(result.items.length, 10);
     assert.equal(watchlistCalls, 1);
   });
+
+  it('serves a second read from the cache instead of Plex', async () => {
+    const api = new PlexTvAPI('token-cached');
+    let watchlistCalls = 0;
+
+    mock.method(getAxios(api), 'get', async (url: string) => {
+      if (url?.includes('/library/sections/watchlist/all')) {
+        watchlistCalls += 1;
+
+        return {
+          data: {
+            MediaContainer: {
+              totalSize: 10,
+              Metadata: Array.from({ length: 10 }, (_, index) => ({
+                ratingKey: `rk-${index + 1}`,
+              })),
+            },
+          },
+          status: 200,
+          headers: {},
+        } as AxiosResponse;
+      }
+
+      const ratingKey = url?.split('/library/metadata/')[1] ?? '';
+
+      return {
+        data: {
+          MediaContainer: {
+            Metadata: [
+              {
+                ratingKey,
+                type: 'movie' as const,
+                title: `Movie ${ratingKey}`,
+                Guid: [{ id: 'tmdb://1' as const }],
+              },
+            ],
+          },
+        },
+        status: 200,
+        headers: {},
+      } as AxiosResponse;
+    });
+
+    const first = await api.getFullWatchlist();
+    const second = await api.getFullWatchlist();
+
+    assert.equal(first.items.length, 10);
+    assert.equal(second.items.length, 10);
+    // Every page load asks the same question; only the first should pay for it.
+    assert.equal(watchlistCalls, 1);
+  });
+
+  it('re-reads after a write invalidates the cache', async () => {
+    const api = new PlexTvAPI('token-invalidated');
+    let watchlistCalls = 0;
+
+    mock.method(getAxios(api), 'get', async (url: string) => {
+      if (url?.includes('/library/sections/watchlist/all')) {
+        watchlistCalls += 1;
+
+        return {
+          data: {
+            MediaContainer: {
+              totalSize: 10,
+              Metadata: Array.from({ length: 10 }, (_, index) => ({
+                ratingKey: `rk-${index + 1}`,
+              })),
+            },
+          },
+          status: 200,
+          headers: {},
+        } as AxiosResponse;
+      }
+
+      const ratingKey = url?.split('/library/metadata/')[1] ?? '';
+
+      return {
+        data: {
+          MediaContainer: {
+            Metadata: [
+              {
+                ratingKey,
+                type: 'movie' as const,
+                title: `Movie ${ratingKey}`,
+                Guid: [{ id: 'tmdb://1' as const }],
+              },
+            ],
+          },
+        },
+        status: 200,
+        headers: {},
+      } as AxiosResponse;
+    });
+
+    await api.getFullWatchlist();
+    assert.equal(watchlistCalls, 1);
+
+    api.invalidateFullWatchlist();
+
+    await api.getFullWatchlist();
+    assert.equal(watchlistCalls, 2);
+  });
 });
 
 describe('PlexTvAPI watchlist writes', () => {

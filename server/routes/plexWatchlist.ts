@@ -134,6 +134,8 @@ plexWatchlistRoutes.post('/', async (req, res, next) => {
       await plex.addToWatchlist(ratingKey);
     }
 
+    plex.invalidateFullWatchlist();
+
     logger.info('Added item to Plex watchlist', {
       label: 'Plex Watchlist',
       tmdbId,
@@ -218,6 +220,8 @@ plexWatchlistRoutes.delete('/:tmdbId', async (req, res, next) => {
     }
 
     await plex.removeFromWatchlist(entry.ratingKey);
+
+    plex.invalidateFullWatchlist();
 
     logger.info('Removed item from Plex watchlist', {
       label: 'Plex Watchlist',
