@@ -30,7 +30,7 @@ import useLocale from '@app/hooks/useLocale';
 import usePlexWatchlist from '@app/hooks/usePlexWatchlist';
 import useSettings from '@app/hooks/useSettings';
 import useToasts from '@app/hooks/useToasts';
-import { Permission, UserType, useUser } from '@app/hooks/useUser';
+import { Permission, useUser } from '@app/hooks/useUser';
 import globalMessages from '@app/i18n/globalMessages';
 import ErrorPage from '@app/pages/_error';
 import { sortCrewPriority } from '@app/utils/creditHelpers';
@@ -660,45 +660,26 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
                 </Button>
               </Tooltip>
             )}
-          {data?.mediaInfo?.status !== MediaStatus.BLOCKLISTED &&
-            (isPlexUser || user?.userType !== UserType.PLEX) && (
-              <>
-                {isPlexUser ? (
-                  onPlexWatchlist ? (
-                    <Tooltip
-                      content={intl.formatMessage(messages.removefromwatchlist)}
+          {data?.mediaInfo?.status !== MediaStatus.BLOCKLISTED && (
+            <>
+              {isPlexUser ? (
+                onPlexWatchlist ? (
+                  <Tooltip
+                    content={intl.formatMessage(messages.removefromwatchlist)}
+                  >
+                    <Button
+                      className="z-40 mr-2"
+                      buttonSize={'md'}
+                      onClick={() => removeFromPlex(tv?.name)}
                     >
-                      <Button
-                        className="z-40 mr-2"
-                        buttonSize={'md'}
-                        onClick={() => removeFromPlex(tv?.name)}
-                      >
-                        {isPlexUpdating ? (
-                          <Spinner />
-                        ) : (
-                          <StarIconSolid className={'text-amber-300'} />
-                        )}
-                      </Button>
-                    </Tooltip>
-                  ) : (
-                    <Tooltip
-                      content={intl.formatMessage(messages.addtowatchlist)}
-                    >
-                      <Button
-                        buttonType={'ghost'}
-                        className="z-40 mr-2"
-                        buttonSize={'md'}
-                        onClick={() => addToPlex(tv?.name)}
-                      >
-                        {isPlexUpdating ? (
-                          <Spinner />
-                        ) : (
-                          <StarIcon className={'text-amber-300'} />
-                        )}
-                      </Button>
-                    </Tooltip>
-                  )
-                ) : toggleWatchlist ? (
+                      {isPlexUpdating ? (
+                        <Spinner />
+                      ) : (
+                        <StarIconSolid className={'text-amber-300'} />
+                      )}
+                    </Button>
+                  </Tooltip>
+                ) : (
                   <Tooltip
                     content={intl.formatMessage(messages.addtowatchlist)}
                   >
@@ -706,30 +687,46 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
                       buttonType={'ghost'}
                       className="z-40 mr-2"
                       buttonSize={'md'}
-                      onClick={onClickWatchlistBtn}
+                      onClick={() => addToPlex(tv?.name)}
                     >
-                      {isUpdating ? (
+                      {isPlexUpdating ? (
                         <Spinner />
                       ) : (
                         <StarIcon className={'text-amber-300'} />
                       )}
                     </Button>
                   </Tooltip>
-                ) : (
-                  <Tooltip
-                    content={intl.formatMessage(messages.removefromwatchlist)}
+                )
+              ) : toggleWatchlist ? (
+                <Tooltip content={intl.formatMessage(messages.addtowatchlist)}>
+                  <Button
+                    buttonType={'ghost'}
+                    className="z-40 mr-2"
+                    buttonSize={'md'}
+                    onClick={onClickWatchlistBtn}
                   >
-                    <Button
-                      className="z-40 mr-2"
-                      buttonSize={'md'}
-                      onClick={onClickDeleteWatchlistBtn}
-                    >
-                      {isUpdating ? <Spinner /> : <MinusCircleIcon />}
-                    </Button>
-                  </Tooltip>
-                )}
-              </>
-            )}
+                    {isUpdating ? (
+                      <Spinner />
+                    ) : (
+                      <StarIcon className={'text-amber-300'} />
+                    )}
+                  </Button>
+                </Tooltip>
+              ) : (
+                <Tooltip
+                  content={intl.formatMessage(messages.removefromwatchlist)}
+                >
+                  <Button
+                    className="z-40 mr-2"
+                    buttonSize={'md'}
+                    onClick={onClickDeleteWatchlistBtn}
+                  >
+                    {isUpdating ? <Spinner /> : <MinusCircleIcon />}
+                  </Button>
+                </Tooltip>
+              )}
+            </>
+          )}
           <div className="z-20">
             <PlayButton links={mediaLinks} />
           </div>

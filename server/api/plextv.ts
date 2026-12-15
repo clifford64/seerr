@@ -542,16 +542,9 @@ class PlexTvAPI extends ExternalAPI {
    *
    * A single large page is not safe: Plex rejects some container sizes with a
    * 400, and the size it accepts has been observed to vary. Paging in a
-   * modest page is both safe and complete. getWatchlist caches on the token
-   * and Plex returns a fresh body whenever the requested page differs, so
-   * walking the offsets does not replay the first page.
-   */
-  /**
-   * Reads the entire watchlist.
-   *
-   * A single large page is not safe: Plex rejects some container sizes with a
-   * 400, and the size it accepts has been observed to vary. Paging in a
-   * modest page is both safe and complete.
+   * modest page is both safe and complete, and walking the offsets does not
+   * replay the first page, since getWatchlist keys its cache on the token and
+   * Plex returns a fresh body whenever the requested page differs.
    *
    * The assembled list is cached per user, because every page load asks the
    * same question and re-reading hundreds of items each time is wasteful. The
