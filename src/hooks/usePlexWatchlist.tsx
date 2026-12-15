@@ -53,6 +53,13 @@ function matchesEntry(
   );
 }
 
+/**
+ * react-intl requires a function for every tag a message uses. Leaving one out
+ * makes the whole message fall back to its raw template, which is what showed
+ * the literal <strong>{title}</strong> in the toast.
+ */
+const strong = (msg: ReactNode) => <strong>{msg}</strong>;
+
 const plexLink = (msg: ReactNode) => (
   <a
     href="https://support.plex.tv/articles/universal-watchlist/"
@@ -169,7 +176,7 @@ export default function usePlexWatchlist(tmdbId?: number, mediaType?: string) {
                 : action === 'add'
                   ? messages.plexWatchlistSuccess
                   : messages.plexWatchlistDeleted,
-              { title, PlexLink: plexLink }
+              { title, strong, PlexLink: plexLink }
             )}
           </span>,
           {
