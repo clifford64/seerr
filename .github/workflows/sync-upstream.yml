@@ -1,0 +1,182 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: Sync stable upstream release
+
+on:
+  schedule:
+    - cron: '37 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seerr-publish-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'clifford64/seerr' && github.ref == 'refs/heads/main'
+    name: Validate, merge, and publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE_NAME: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: false
+          persist-credentials: false
+
+      - name: Prepare candidate from latest stable release
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release=$(gh api repos/seerr-team/seerr/releases/latest --jq '.tag_name')
+          git check-ref-format "refs/tags/$release"
+          git fetch --no-tags https://github.com/seerr-team/seerr.git "refs/tags/$release"
+          upstream=$(git rev-parse 'FETCH_HEAD^{commit}')
+          base=$(git rev-parse HEAD)
+          if git merge-base --is-ancestor "$upstream" "$base"; then
+            echo "Upstream release $release is already in main." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          merge_status=0
+          git merge --no-ff --no-commit "$upstream" || merge_status=$?
+          git rev-parse --verify MERGE_HEAD >/dev/null
+
+          # Keep fork CI in charge of publishing, even if upstream adds workflows.
+          git restore --source="$base" --staged --worktree -- .github/workflows
+          conflicts=$(git diff --name-only --diff-filter=U)
+          if [[ -n "$conflicts" ]]; then
+            {
+              echo "Conflicts merging $release:"
+              printf '\n```\n%s\n```\n' "$conflicts"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          if (( merge_status > 1 )); then exit "$merge_status"; fi
+          git commit -m "chore: merge upstream Seerr $release"
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "short_sha=$(git rev-parse --short=7 HEAD)"
+            echo "base=$base"
+            echo "timestamp=$(git log -1 --pretty=%ct)"
+          } >> "$GITHUB_OUTPUT"
+          echo "Validating upstream release $release." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up pnpm
+        if: steps.candidate.outputs.sha != ''
+        uses: pnpm/action-setup@v6.0.10
+
+      - name: Set up Node.js
+        if: steps.candidate.outputs.sha != ''
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - name: Validate candidate
+        if: steps.candidate.outputs.sha != ''
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+
+      - name: Set up Buildx
+        if: steps.candidate.outputs.sha != ''
+        uses: docker/setup-buildx-action@v4.3.0
+
+      - name: Log in to GHCR
+        if: steps.candidate.outputs.sha != ''
+        uses: docker/login-action@v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build validated amd64 image
+        id: image
+        if: steps.candidate.outputs.sha != ''
+        uses: docker/build-push-action@v7.3.0
+        with:
+          context: .
+          # The candidate only exists locally until the image has passed its build.
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_NAME }}:sha-${{ steps.candidate.outputs.short_sha }}
+          build-args: |
+            COMMIT_TAG=${{ steps.candidate.outputs.sha }}
+            SOURCE_DATE_EPOCH=${{ steps.candidate.outputs.timestamp }}
+          labels: |
+            org.opencontainers.image.title=Seerr
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=linux/amd64
+          cache-to: type=gha,mode=max,scope=linux/amd64
+          provenance: false
+
+      - name: Update main and promote the built image
+        if: steps.candidate.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.candidate.outputs.base }}
+          CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          gh auth setup-git
+          current=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$current" == "$BASE_SHA" ]]; then
+            git push origin "$CANDIDATE_SHA:refs/heads/main"
+          elif [[ "$current" != "$CANDIDATE_SHA" ]]; then
+            echo "::error::main changed during validation. Run the sync again against the new tip."
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            if docker buildx imagetools create --prefer-index=false \
+              --tag "$IMAGE_NAME:latest" --tag "$IMAGE_NAME:main" "$IMAGE_NAME@$IMAGE_DIGEST"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]]; then
+              echo "::error::main was updated. Retry publishing with the Build and Publish to GHCR workflow on main."
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "Merged and published $CANDIDATE_SHA." >> "$GITHUB_STEP_SUMMARY"
+
+  notify:
+    name: Report sync failure
+    needs: sync
+    if: failure() && needs.sync.result == 'failure'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the sync issue
+        run: |
+          title='Upstream Seerr sync needs attention'
+          body="The stable-release sync failed. See the [workflow run]($RUN_URL) for conflicts or the failed step."
+          issue=$(gh issue list --state open --search "in:title $title" \
+            --json number,title --jq 'map(select(.title == "Upstream Seerr sync needs attention")) | first | .number // empty')
+          if [[ -n "$issue" ]]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body" --assignee "$OWNER"
+          fi
